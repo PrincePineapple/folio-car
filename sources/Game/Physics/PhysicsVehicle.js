@@ -495,10 +495,9 @@ export class PhysicsVehicle
             const isHandbraking = this.game.player.handbraking === 1
             const hasEnoughSpeed = this.xzSpeed >= 1.0
             const isSteering = Math.abs(this.game.player.steering) > 0.05
-            const isAccelerating = Math.abs(this.game.player.accelerating) > 0.05
             const hasWheelsOnGround = this.wheels.inContactCount >= 2
 
-            const shouldDrift = hasEnoughSpeed && isSteering && (isAccelerating || isHandbraking) && hasWheelsOnGround
+            const shouldDrift = hasEnoughSpeed && isSteering && isHandbraking && hasWheelsOnGround
 
             if(shouldDrift)
             {
@@ -539,7 +538,7 @@ export class PhysicsVehicle
         let engineForceMultiplier = 1.0
         if(this.drift.active)
         {
-            engineForceMultiplier = 0.3
+            engineForceMultiplier = 0.7
         }
         
         let engineForce = (this.game.player.accelerating * (1 + this.game.player.boosting * this.boostMultiplier)) * this.engineForceAmplitude / (1 + overflowSpeed) * this.game.ticker.deltaScaled * engineForceMultiplier
