@@ -39,6 +39,11 @@ export class PhysicsVehicle
             high: 40
         }
 
+        this.driftMinSpeed = 3.0
+        this.driftSideSlipThreshold = 0.7
+        this.driftFrictionSlip = 0.15
+        this.driftSteeringMultiplier = 1.5
+
         // Debug
         if(this.game.debug.active)
         {
@@ -63,6 +68,12 @@ export class PhysicsVehicle
             this.debugPanel.addBinding(this.suspensionsStiffness, 'low', { min: 0, max: 100, step: 0.1 })
             this.debugPanel.addBinding(this.suspensionsStiffness, 'mid', { min: 0, max: 100, step: 0.1 })
             this.debugPanel.addBinding(this.suspensionsStiffness, 'high', { min: 0, max: 100, step: 0.1 })
+
+            this.debugPanel.addBlade({ view: 'separator' })
+            this.debugPanel.addBinding(this, 'driftMinSpeed', { label: 'driftMinSpeed', min: 0, max: 20, step: 0.1 })
+            this.debugPanel.addBinding(this, 'driftSideSlipThreshold', { label: 'driftSideSlipThreshold', min: 0, max: 1, step: 0.01 })
+            this.debugPanel.addBinding(this, 'driftFrictionSlip', { label: 'driftFrictionSlip', min: 0, max: 1, step: 0.01 })
+            this.debugPanel.addBinding(this, 'driftSteeringMultiplier', { label: 'driftSteeringMultiplier', min: 0.5, max: 3, step: 0.01 })
         }
 
         this.setChassis()
@@ -73,6 +84,7 @@ export class PhysicsVehicle
         this.setStuck()
         // this.setBackWheel()
         this.setFlip()
+        this.setDrift()
 
         this.game.ticker.events.on('tick', () =>
         {
@@ -443,6 +455,68 @@ export class PhysicsVehicle
         }
     }
 
+    setDrift()
+    {
+        this.drift = {}
+        this.drift.active = false
+        this.drift.intensity = 0
+        this.drift.startTime = 0
+        this.drift.duration = 0
+        this.drift.maxDuration = 0
+        this.drift.totalCount = 0
+
+        this.drift.enter = () =>
+        {
+            if(!this.drift.active)
+            {
+                this.drift.active = true
+                this.drift.startTime = this.game.ticker.elapsed
+                this.drift.duration = 0
+                this.drift.totalCount++
+                this.events.trigger('driftStart')
+            }
+        }
+
+        this.drift.exit = () =>
+        {
+            if(this.drift.active)
+            {
+                this.drift.active = false
+                if(this.drift.duration > this.drift.maxDuration)
+                {
+                    this.drift.maxDuration = this.drift.duration
+                }
+                this.events.trigger('driftEnd', [ this.drift.duration, this.drift.intensity ])
+            }
+        }
+
+        this.drift.test = () =>
+        {
+            const isHandbraking = this.game.player.handbraking === 1
+            const hasEnoughSpeed = this.xzSpeed >= 1.0
+            const isSteering = Math.abs(this.game.player.steering) > 0.05
+            const hasWheelsOnGround = this.wheels.inContactCount >= 2
+
+            const shouldDrift = hasEnoughSpeed && isSteering && isHandbraking && hasWheelsOnGround
+
+            if(shouldDrift)
+            {
+                this.drift.enter()
+                
+                const driftAmount = Math.abs(this.game.player.steering)
+                const handbrakeBoost = isHandbraking ? 0.5 : 0
+                this.drift.intensity = Math.min(1, driftAmount * 2 + handbrakeBoost)
+                
+                this.drift.duration = this.game.ticker.elapsed - this.drift.startTime
+            }
+            else
+            {
+                this.drift.exit()
+                this.drift.intensity = Math.max(0, this.drift.intensity - this.game.ticker.deltaScaled * 3)
+            }
+        }
+    }
+
     moveTo(position, rotation = 0)
     {
         const quaternion = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotation)
@@ -459,7 +533,15 @@ export class PhysicsVehicle
         // Engine force
         const topSpeed = lerp(this.topSpeed, this.topSpeedBoost, this.game.player.boosting)
         const overflowSpeed = Math.max(0, this.speed - topSpeed)
-        let engineForce = (this.game.player.accelerating * (1 + this.game.player.boosting * this.boostMultiplier)) * this.engineForceAmplitude / (1 + overflowSpeed) * this.game.ticker.deltaScaled
+        
+        // Drift: reduce engine force to slow down slightly
+        let engineForceMultiplier = 1.0
+        if(this.drift.active)
+        {
+            engineForceMultiplier = 0.7
+        }
+        
+        let engineForce = (this.game.player.accelerating * (1 + this.game.player.boosting * this.boostMultiplier)) * this.engineForceAmplitude / (1 + overflowSpeed) * this.game.ticker.deltaScaled * engineForceMultiplier
 
         // Brake
         let brake = this.game.player.braking
@@ -482,7 +564,9 @@ export class PhysicsVehicle
         brake *= this.brakeAmplitude * this.game.ticker.deltaScaled
 
         // Steer
-        const steer = this.game.player.steering * this.steeringAmplitude
+        // Drift: make steering LESS sensitive (opposite of before)
+        const driftSteerMultiplier = this.drift.active ? 0.3 : 1
+        const steer = this.game.player.steering * this.steeringAmplitude * driftSteerMultiplier
 
         // Update wheels
         this.controller.setWheelSteering(0, steer)
@@ -498,13 +582,44 @@ export class PhysicsVehicle
             // Ice slip
             const groundObject = this.controller.wheelGroundObject(i)
 
+            let isOnIce = false
+            let targetFriction = this.wheels.settings.frictionSlip
+
             if(groundObject && this.game.world.waterSurface)
             {
                 const onIce = groundObject.parent() === this.game.world.waterSurface.ice.physical.body
                 const iceFriction = lerp(this.wheels.settings.frictionSlip, 0.04, this.game.world.waterSurface.iceRatio.value)
 
-                this.controller.setWheelFrictionSlip(i, onIce ? iceFriction : this.wheels.settings.frictionSlip)
+                if(onIce)
+                {
+                    isOnIce = true
+                    targetFriction = iceFriction
+                }
             }
+
+            const isHandbraking = this.game.player.handbraking === 1
+
+            if(!isOnIce && (this.drift.active || isHandbraking))
+            {
+                const isRearWheel = i >= 2
+                const isFrontWheel = i < 2
+                
+                if(isRearWheel)
+                {
+                    // Rear wheels: very low friction for side slip (drift)
+                    const intensity = this.drift.active ? this.drift.intensity : (isHandbraking ? 0.7 : 0)
+                    targetFriction = lerp(this.wheels.settings.frictionSlip, this.driftFrictionSlip, intensity)
+                }
+                else if(isFrontWheel)
+                {
+                    // Front wheels: keep normal or slightly reduced friction
+                    // This allows the car to maintain some steering while rear slides
+                    const frontFrictionReduction = this.drift.active ? 0.2 : 0
+                    targetFriction = lerp(this.wheels.settings.frictionSlip, this.wheels.settings.frictionSlip * 0.6, frontFrictionReduction)
+                }
+            }
+
+            this.controller.setWheelFrictionSlip(i, targetFriction)
         }
 
         // Update controller
@@ -575,6 +690,7 @@ export class PhysicsVehicle
         this.stuck.test()
         // this.backWheel.test()
         this.flip.test()
+        this.drift.test()
     }
 
     activate()
