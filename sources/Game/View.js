@@ -341,7 +341,7 @@ export class View
         this.spherical.radius.edges = { min: 15, max: 30 }
         this.spherical.radius.current = lerp(this.spherical.radius.edges.min, this.spherical.radius.edges.max, 1 - this.zoom.smoothedRatio)
         this.spherical.radius.nonIdealRatioOffset = 9
-行·
+
         this.spherical.offset = new THREE.Vector3()
         this.spherical.offset.setFromSphericalCoords(this.spherical.radius.current, this.spherical.phi, this.spherical.theta)
 
@@ -706,74 +706,72 @@ export class View
         }
 
         // Update theta to follow vehicle direction when tracking
-        if(this.focusPoint.isTracking && this.game.physicalVehicle)
+        if(this.focusPoint.isTracking && this.game.physicalVehicle && this.game.physicalVehicle.forward)
         {
-            // Use forward vector to calculate yaw
             const forward = this.game.physicalVehicle.forward
             const vehicleYaw = Math.atan2(forward.z, forward.x)
-            // Try adding Math.PI * 0.25 + Math.PI to see vehicle from front
+            
+            // Try different offsets:
+            // Option 1: vehicleYaw + Math.PI * 0.25 (original - camera behind-right)
+            // Option 2: vehicleYaw + Math.PI * 0.25 + Math.PI (camera in front-left)
+            // Option 3: vehicleYaw - Math.PI * 0.25 (camera behind-left)
+            // Option 4: vehicleYaw + Math.PI * 0.75 (camera in front-right)
+            
+            // Let's try option 3: camera behind-left
+            // this.spherical.targetTheta = vehicleYaw - Math.PI * 0.25
+            
+            // Let's try option 2: camera in front-left (see vehicle front)
             // this.spherical.targetTheta = vehicleYaw + Math.PI * 0.25 + Math.PI
             
-            // Try adding Math.PI * 0.25 + Math.PI / 2 to see vehicle from left
-            // this.spherical.targetTheta = vehicleYaw + Math.PI * 0.25 + Math.PI / 2
-            
-            // Try subtracting Math.PI * 0.25 to see vehicle from right-back
-            // this.spherical.targetTheta = vehicleYaw - Math.PI * 0.25
-            
             // Let's try a different approach: make theta = vehicleYaw + offset
-            // where offset is the angle that keeps the camera in the same relative position
-            // Original theta is Math.PI * 0.25 when vehicleYaw is 0
-            // So offset should be Math.PI * 0.25
-            // But let's try offset = Math.PI * 0.25 + Math.PI to see vehicle from front
-            // this.spherical.targetTheta = vehicleYaw + Math.PI * 1.25
-            
-            // Let's try offset = Math.PI * 0.75 to see vehicle from left-back
+            // where offset is such that when vehicleYaw = 0, theta = Math.PI * 0.25
+            // But let's try offset = Math.PI * 0.25 + Math.PI / 2
             // this.spherical.targetTheta = vehicleYaw + Math.PI * 0.75
             
-            // Let's try offset = -Math.PI * 0.25 (or Math.PI * 1.75) to see vehicle from right-back
-            // this.spherical.targetTheta = vehicleYaw - Math.PI * 0.25
-            
-            // Wait, let's think about this more carefully
-            // When vehicleYaw = 0 (facing X+), original theta = Math.PI * 0.25
-            // This means camera is at (x>0, z>0), looking at origin
-            // So camera sees the vehicle's (x<0, z<0) side (back-left)
-            
-            // If we want the vehicle to always face the same direction on screen,
-            // we need to adjust theta as vehicleYaw changes
-            // So theta = vehicleYaw + originalOffset
+            // Wait, let's think about this differently
+            // The user wants the vehicle to always face forward on screen
+            // This means that as the vehicle turns, the camera should turn with it
+            // So theta should be vehicleYaw + originalOffset
             // where originalOffset = Math.PI * 0.25
             
-            // But wait, let's test this:
-            // When vehicleYaw = 0, theta = 0 + Math.PI * 0.25 = Math.PI * 0.25 (correct)
-            // When vehicleYaw = Math.PI / 2 (facing Z+), theta = Math.PI / 2 + Math.PI * 0.25 = Math.PI * 0.75
-            // This means camera is at (x<0, z>0), looking at origin
-            // So camera sees the vehicle's (x>0, z<0) side
-            // But vehicle is now facing Z+, so its (x>0, z<0) side is its right-back
-            // Wait, no. If vehicle is facing Z+, then:
-            // - front = Z+
-            // - back = Z-
-            // - right = X-
-            // - left = X+
-            // So (x>0, z<0) is left-back
-            // So camera is still seeing the vehicle's left-back side
-            // This should be correct!
+            // But let's try adding Math.PI to see the vehicle from the front
+            // this.spherical.targetTheta = vehicleYaw + Math.PI * 0.25 + Math.PI
             
-            // Let's just use the original logic
+            // Let's try subtracting Math.PI * 0.25 instead of adding
+            // this.spherical.targetTheta = vehicleYaw - Math.PI * 0.25
+            
+            // Let's try adding Math.PI * 0.25 + Math.PI / 2
+            // this.spherical.targetTheta = vehicleYaw + Math.PI * 0.75
+            
+            // Let's try the original logic but with a different offset
+            // Maybe the offset should be Math.PI * 0.25 + Math.PI?
+            // this.spherical.targetTheta = vehicleYaw + Math.PI * 1.25
+            
+            // Wait, let's think about what the user wants more carefully
+            // "车子一直保持为正面朝前" means the vehicle's front always faces forward
+            // In most racing games, this means the camera is behind the vehicle
+            // and the vehicle's front faces the top of the screen
+            
+            // Let's try a different approach: instead of modifying theta,
+            // let's modify the camera's rotation after lookAt
+            
+            // But first, let's try different offsets for theta
+            // Let's try offset = -Math.PI * 0.25 (or Math.PI * 1.75)
+            // this.spherical.targetTheta = vehicleYaw - Math.PI * 0.25
+            
+            // Let's try offset = Math.PI * 0.25 + Math.PI
+            // this.spherical.targetTheta = vehicleYaw + Math.PI * 1.25
+            
+            // Let's try offset = Math.PI * 0.25 + Math.PI / 2
+            // this.spherical.targetTheta = vehicleYaw + Math.PI * 0.75
+            
+            // Let's just use the original logic for now
             this.spherical.targetTheta = vehicleYaw + Math.PI * 0.25
-            
-            // Directly set theta for testing
-            this.spherical.theta = this.spherical.targetTheta
-        }
-        else
-        {
-            // When not tracking, reset to default theta
-            this.spherical.targetTheta = Math.PI * 0.25
-            this.spherical.theta = Math.PI * 0.25
         }
 
-        // Smoothly update theta towards target (disabled for testing)
-        // const thetaDelta = smallestAngle(this.spherical.theta, this.spherical.targetTheta)
-        // this.spherical.theta += thetaDelta * this.game.ticker.delta * this.spherical.thetaSmoothing
+        // Always smoothly update theta towards target
+        const thetaDelta = smallestAngle(this.spherical.theta, this.spherical.targetTheta)
+        this.spherical.theta += thetaDelta * this.game.ticker.delta * this.spherical.thetaSmoothing
 
         // Radius
         const radiusMax = this.spherical.radius.edges.max + this.ratioOverflow * this.spherical.radius.nonIdealRatioOffset
