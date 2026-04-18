@@ -1,10 +1,12 @@
 import { Events } from '../Events.js'
 import { Game } from '../Game.js'
-import { AIPlayer } from './AIPlayer.js'
 import { NarrationSystem } from './NarrationSystem.js'
 import { Path } from './Path.js'
+import { DrivingController } from './DrivingController.js'
+import { PathFollower } from './PathFollower.js'
 import { tourPaths, getPathByName, createPathFromData } from '../../data/tourPaths.js'
 import gsap from 'gsap'
+import * as THREE from 'three/webgpu'
 
 export class AINavigation
 {
@@ -29,16 +31,17 @@ export class AINavigation
         this.isActive = false
         this.isPaused = false
         
-        this.aiPlayer = null
         this.narrationSystem = null
+        this.drivingController = null
+        this.pathFollower = null
         
+        this.currentPath = null
         this.currentTour = null
         this.availableTours = {}
         
-        this.transitionDuration = 1.5
         this.isTransitioning = false
         
-        this.originalPlayerState = null
+        this.tickerBinding = null
         
         this.loadAvailableTours()
     }
@@ -55,11 +58,83 @@ export class AINavigation
 
     init()
     {
-        if(this.aiPlayer) return
+        if(this.drivingController) return
         
         this.narrationSystem = new NarrationSystem()
         
+        this.drivingController = new DrivingController({
+            maxSpeed: 0.7,
+            speedKp: 0.6,
+            speedKi: 0.02,
+            speedKd: 0.05,
+            steeringKp: 2.0,
+            steeringKi: 0.01,
+            steeringKd: 0.02
+        })
+        
+        this.pathFollower = new PathFollower({
+            lookaheadDistance: 15,
+            arrivalThreshold: 4
+        })
+        
+        this.setupPathFollowerEvents()
+        
         this.events.trigger('initialized', [])
+    }
+
+    setupPathFollowerEvents()
+    {
+        this.pathFollower.events.on('pathSet', (path, startIndex) =>
+        {
+            this.events.trigger('pathSet', [ path, startIndex ])
+        })
+
+        this.pathFollower.events.on('start', (startIndex) =>
+        {
+            this.events.trigger('pathStart', [ startIndex ])
+        })
+
+        this.pathFollower.events.on('pointReached', (point, index) =>
+        {
+            if(point.narration && this.narrationSystem)
+            {
+                this.narrationSystem.narratePoint(point)
+            }
+            
+            this.events.trigger('pointReached', [ point, index, this.currentTour ])
+        })
+
+        this.pathFollower.events.on('pathComplete', (lastPoint) =>
+        {
+            this.events.trigger('tourComplete', [ this.currentTour, lastPoint ])
+            
+            const tourData = getPathByName(this.currentTour)
+            if(tourData && tourData.mode === 'loop')
+            {
+                if(this.narrationSystem)
+                {
+                    this.narrationSystem.narrate('Tour completed. Starting again...', {
+                        priority: 'normal'
+                    })
+                }
+            }
+            else
+            {
+                if(this.narrationSystem)
+                {
+                    this.narrationSystem.narrate('Tour completed. Thank you for visiting!', {
+                        priority: 'normal'
+                    })
+                }
+                
+                this.stopTour({ transition: true, silent: false })
+            }
+        })
+
+        this.pathFollower.events.on('waitStart', (point, duration) =>
+        {
+            this.events.trigger('waitStart', [ point, duration ])
+        })
     }
 
     enable()
@@ -90,9 +165,9 @@ export class AINavigation
             return false
         }
         
-        if(this.isTransitioning)
+        if(this.isTransitioning || this.isActive)
         {
-            console.warn('AINavigation: Transition in progress')
+            console.warn('AINavigation: Already active or transitioning')
             return false
         }
         
@@ -116,11 +191,16 @@ export class AINavigation
             return false
         }
         
-        this.aiPlayer.setPath(tourData, 0)
+        this.currentPath = new Path({
+            name: tourData.name,
+            mode: tourData.mode || Path.MODE_ONCE,
+            defaultSpeed: tourData.defaultSpeed || 0.7,
+            loopDelay: tourData.loopDelay || 0,
+            points: tourData.points
+        })
         
-        this.setupTourEvents()
-        
-        this.aiPlayer.startPath(0)
+        this.pathFollower.setPath(this.currentPath, 0)
+        this.pathFollower.start(0)
         
         this.currentTour = tourName
         this.isActive = true
@@ -133,36 +213,33 @@ export class AINavigation
 
     async transitionToAIMode(options = {})
     {
-        return new Promise((resolve, reject) =>
+        return new Promise((resolve) =>
         {
-            this.originalPlayerState = {
-                position: this.game.player.position.clone(),
-                rotationY: this.game.player.rotationY,
-                state: this.game.player.state
-            }
-            
             this.game.player.honk()
             
-            if(options.silent !== true)
+            if(options.silent !== true && this.narrationSystem)
             {
                 this.narrationSystem.narrate('Entering AI navigation mode. Let me show you around!', {
                     priority: 'high'
                 })
             }
             
-            gsap.delayedCall(0.5, () =>
+            this.game.player.isAIControlled = true
+            this.game.player.aiInput = {
+                accelerating: 0,
+                steering: 0,
+                boosting: 0,
+                braking: 0
+            }
+            
+            if(!this.tickerBinding)
             {
-                this.game.player.state = this.game.player.constructor.STATE_LOCKED
-                
-                this.aiPlayer = new AIPlayer()
-                
-                this.aiPlayer.activate()
-                
-                this.game.ticker.events.on('tick', () =>
-                {
-                    this.update()
-                }, 2)
-                
+                this.tickerBinding = () => this.update()
+                this.game.ticker.events.on('tick', this.tickerBinding, 2)
+            }
+            
+            gsap.delayedCall(0.3, () =>
+            {
                 resolve()
             })
         })
@@ -170,33 +247,34 @@ export class AINavigation
 
     async transitionToPlayerMode(options = {})
     {
-        return new Promise((resolve, reject) =>
+        return new Promise((resolve) =>
         {
-            if(!this.aiPlayer)
-            {
-                resolve()
-                return
-            }
-            
-            if(options.silent !== true)
+            if(options.silent !== true && this.narrationSystem)
             {
                 this.narrationSystem.narrate('AI navigation mode disabled. You are now in control.', {
                     priority: 'high'
                 })
             }
             
-            gsap.delayedCall(1, () =>
+            gsap.delayedCall(0.5, () =>
             {
-                this.aiPlayer.deactivate()
-                this.aiPlayer = null
-                
-                if(this.originalPlayerState)
-                {
-                    this.game.player.state = this.originalPlayerState.state
+                this.game.player.isAIControlled = false
+                this.game.player.aiInput = {
+                    accelerating: 0,
+                    steering: 0,
+                    boosting: 0,
+                    braking: 0
                 }
-                else
+                
+                this.game.player.accelerating = 0
+                this.game.player.steering = 0
+                this.game.player.boosting = 0
+                this.game.player.braking = 0
+                
+                if(this.tickerBinding)
                 {
-                    this.game.player.state = this.game.player.constructor.STATE_DEFAULT
+                    this.game.ticker.events.off('tick', this.tickerBinding)
+                    this.tickerBinding = null
                 }
                 
                 this.isActive = false
@@ -207,58 +285,18 @@ export class AINavigation
         })
     }
 
-    setupTourEvents()
-    {
-        this.aiPlayer.events.on('pointReached', (point, index) =>
-        {
-            if(point.narration)
-            {
-                this.narrationSystem.narratePoint(point)
-            }
-            
-            this.events.trigger('pointReached', [ point, index, this.currentTour ])
-        })
-
-        this.aiPlayer.events.on('pathComplete', (lastPoint) =>
-        {
-            this.events.trigger('tourComplete', [ this.currentTour, lastPoint ])
-            
-            const tourData = getPathByName(this.currentTour)
-            if(tourData && tourData.mode === 'loop')
-            {
-                this.narrationSystem.narrate('Tour completed. Starting again...', {
-                    priority: 'normal'
-                })
-            }
-            else
-            {
-                this.narrationSystem.narrate('Tour completed. Thank you for visiting!', {
-                    priority: 'normal'
-                })
-            }
-        })
-
-        this.aiPlayer.events.on('waitStart', (point, duration) =>
-        {
-            this.events.trigger('waitStart', [ point, duration ])
-        })
-
-        this.aiPlayer.events.on('waiting', (remaining) =>
-        {
-            this.events.trigger('waiting', [ remaining ])
-        })
-    }
-
     stopTour(options = {})
     {
-        if(!this.isActive && !this.aiPlayer) return
+        if(!this.isActive) return
         
-        if(this.aiPlayer)
+        this.isTransitioning = true
+        
+        this.pathFollower.stop()
+        
+        if(this.narrationSystem)
         {
-            this.aiPlayer.stopPath()
+            this.narrationSystem.stopAll()
         }
-        
-        this.narrationSystem.stopAll()
         
         if(options.transition !== false)
         {
@@ -266,9 +304,25 @@ export class AINavigation
         }
         else
         {
+            this.game.player.isAIControlled = false
+            this.game.player.aiInput = {
+                accelerating: 0,
+                steering: 0,
+                boosting: 0,
+                braking: 0
+            }
+            
+            if(this.tickerBinding)
+            {
+                this.game.ticker.events.off('tick', this.tickerBinding)
+                this.tickerBinding = null
+            }
+            
             this.isActive = false
+            this.isTransitioning = false
         }
         
+        this.currentPath = null
         this.currentTour = null
         
         this.events.trigger('tourStopped', [])
@@ -280,12 +334,22 @@ export class AINavigation
         
         this.isPaused = true
         
-        if(this.aiPlayer)
+        if(this.pathFollower)
         {
-            this.aiPlayer.pause()
+            this.pathFollower.pause()
         }
         
-        this.narrationSystem.pause()
+        if(this.narrationSystem)
+        {
+            this.narrationSystem.pause()
+        }
+        
+        this.game.player.aiInput = {
+            accelerating: 0,
+            steering: 0,
+            boosting: 0,
+            braking: 1
+        }
         
         this.events.trigger('paused', [])
         return true
@@ -297,12 +361,15 @@ export class AINavigation
         
         this.isPaused = false
         
-        if(this.aiPlayer)
+        if(this.pathFollower)
         {
-            this.aiPlayer.resume()
+            this.pathFollower.resume()
         }
         
-        this.narrationSystem.resume()
+        if(this.narrationSystem)
+        {
+            this.narrationSystem.resume()
+        }
         
         this.events.trigger('resumed', [])
         return true
@@ -322,26 +389,69 @@ export class AINavigation
         return this.isActive
     }
 
-    setTour(tourName)
+    update()
     {
-        const tourData = getPathByName(tourName)
-        if(!tourData)
+        if(!this.isActive || this.isPaused || this.isTransitioning)
         {
-            console.warn(`AINavigation: Tour '${tourName}' not found`)
-            return false
+            return
         }
         
-        this.currentTour = tourName
-        
-        if(this.isActive && this.aiPlayer)
+        if(!this.pathFollower || !this.drivingController)
         {
-            this.aiPlayer.setPath(tourData, 0)
-            this.aiPlayer.startPath(0)
+            return
         }
         
-        this.events.trigger('tourChanged', [ tourName, tourData ])
+        const currentPosition2 = new THREE.Vector2(
+            this.game.player.position.x,
+            this.game.player.position.z
+        )
+        const currentYaw = this.game.player.rotationY
+        const currentSpeed = this.game.physicalVehicle.xzSpeed
         
-        return true
+        const pathStatus = this.pathFollower.update(
+            currentPosition2,
+            currentYaw,
+            currentSpeed,
+            this.game.ticker.delta
+        )
+        
+        if(!pathStatus.isFollowing)
+        {
+            this.game.player.aiInput = {
+                accelerating: 0,
+                steering: 0,
+                boosting: 0,
+                braking: 1
+            }
+            return
+        }
+        
+        if(pathStatus.isWaiting)
+        {
+            this.game.player.aiInput = {
+                accelerating: 0,
+                steering: 0,
+                boosting: 0,
+                braking: 1
+            }
+            this.events.trigger('waiting', [ pathStatus.waitRemaining ])
+            return
+        }
+        
+        const controllerOutput = this.drivingController.update(
+            currentYaw,
+            currentSpeed / 100,
+            pathStatus.targetYaw,
+            pathStatus.targetSpeed,
+            this.game.ticker.delta
+        )
+        
+        this.game.player.aiInput = {
+            accelerating: controllerOutput.accelerating,
+            steering: controllerOutput.steering,
+            boosting: controllerOutput.boosting,
+            braking: controllerOutput.braking
+        }
     }
 
     getAvailableTours()
@@ -354,16 +464,6 @@ export class AINavigation
         return Object.keys(this.availableTours)
     }
 
-    update()
-    {
-        if(!this.isActive || this.isPaused || this.isTransitioning) return
-        
-        if(this.aiPlayer)
-        {
-            this.aiPlayer.updatePrePhysics()
-        }
-    }
-
     getStatus()
     {
         return {
@@ -373,8 +473,6 @@ export class AINavigation
             isTransitioning: this.isTransitioning,
             currentTour: this.currentTour,
             availableTours: Object.keys(this.availableTours),
-            hasAIPlayer: !!this.aiPlayer,
-            aiPlayerStatus: this.aiPlayer ? this.aiPlayer.getStatus() : null,
             narrationStatus: this.narrationSystem ? this.narrationSystem.getStatus() : null
         }
     }
