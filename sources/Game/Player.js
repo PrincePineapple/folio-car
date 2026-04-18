@@ -9,6 +9,7 @@ export class Player
 {
     static STATE_DEFAULT = 1
     static STATE_LOCKED = 2
+    static STATE_AI = 3
 
     constructor()
     {
@@ -521,6 +522,31 @@ export class Player
 
     updatePrePhysics()
     {
+        if(this.state === Player.STATE_AI)
+        {
+            const hasManualInput = (
+                this.game.inputs.actions.get('forward').active ||
+                this.game.inputs.actions.get('backward').active ||
+                this.game.inputs.actions.get('left').active ||
+                this.game.inputs.actions.get('right').active ||
+                this.game.inputs.actions.get('boost').active ||
+                this.game.inputs.actions.get('brake').active ||
+                this.game.inputs.gamepad.joysticks.left.active ||
+                this.game.inputs.nipple.active
+            )
+
+            if(hasManualInput)
+            {
+                if(this.game.navigation)
+                {
+                    this.game.navigation.cancel()
+                }
+                return
+            }
+
+            return
+        }
+
         this.accelerating = 0
         this.steering = 0
         this.boosting = 0

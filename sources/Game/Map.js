@@ -20,6 +20,7 @@ export class Map
                 this.init()
 
             this.texture.update()
+            this.updateNavigationUI()
         })
     }
 
@@ -30,6 +31,8 @@ export class Map
         this.setLocations()
         this.setPlayer()
         this.setTexture()
+        this.setNavigationTarget()
+        this.setNavigationEvents()
 
         this.game.ticker.events.on('tick', () =>
         {
@@ -55,12 +58,13 @@ export class Map
             { name: 'Time Machine', respawnName: 'timeMachine', offset: { x: 0, y: 0 } },
         ]
 
+        this.locations.elements = []
+
         for(const item of this.locations.items)
         {
             const respawn = this.game.respawns.getByName(item.respawnName)
             const mapPosition = this.worldToMap(respawn.position)
 
-            // HTML
             const html = /* html */`
                 <div class="pin"></div>
                 <div class="name-container">
@@ -70,6 +74,7 @@ export class Map
 
             const element = document.createElement('div')
             element.classList.add('location')
+            element.dataset.respawnName = item.respawnName
             element.innerHTML = html
             element.style.left = `${(mapPosition.x + item.offset.x)* 100}%`
             element.style.top = `${(mapPosition.y + item.offset.y)* 100}%`
@@ -77,24 +82,43 @@ export class Map
             
             this.element.append(element)
 
+            this.locations.elements.push({
+                element,
+                respawnName: item.respawnName,
+                name: item.name,
+                worldPosition: respawn.position.clone()
+            })
+
             element.addEventListener('click', () =>
             {
-                this.game.player.respawn(item.respawnName, () =>
-                {
-                    this.game.view.focusPoint.isTracking = true
-                })
-                this.game.modals.close()
+                this.startNavigation(item.respawnName, item.name)
             })
         }
     }
-    
+
+    startNavigation(respawnName, displayName)
+    {
+        const respawn = this.game.respawns.getByName(respawnName)
+        if(!respawn)
+            return
+
+        this.game.navigation.setTarget(respawnName)
+
+        this.game.notifications.show({
+            message: `Navigating to: ${displayName}`,
+            type: 'info'
+        })
+
+        this.game.modals.close()
+    }
+
     setPlayer()
     {
         this.player = {}
         this.player.element = this.element.querySelector('.js-player')
         this.player.roundedPosition = { x: 0, y: 0 }
     }
-    
+
     setTexture()
     {
         this.texture = {}
@@ -119,6 +143,110 @@ export class Map
         }
     }
 
+    setNavigationTarget()
+    {
+        this.navigationTarget = {}
+        this.navigationTarget.element = this.element.querySelector('.js-navigation-target')
+        this.navigationTarget.pathElement = this.element.querySelector('.js-navigation-path')
+        this.navigationTarget.pathLine = this.navigationTarget.pathElement.querySelector('.path-line')
+        this.navigationTarget.active = false
+        this.navigationTarget.position = null
+        this.navigationTarget.respawnName = null
+    }
+
+    setNavigationEvents()
+    {
+        this.game.navigation.events.on('start', ({ target }) =>
+        {
+            this.navigationTarget.active = true
+            this.navigationTarget.respawnName = target.name
+            this.navigationTarget.position = target.position.clone()
+
+            this.updateLocationHighlight()
+        })
+
+        this.game.navigation.events.on('arrived', () =>
+        {
+            this.navigationTarget.active = false
+            this.navigationTarget.respawnName = null
+            this.navigationTarget.position = null
+
+            this.updateLocationHighlight()
+        })
+
+        this.game.navigation.events.on('cancel', () =>
+        {
+            this.navigationTarget.active = false
+            this.navigationTarget.respawnName = null
+            this.navigationTarget.position = null
+
+            this.updateLocationHighlight()
+        })
+
+        this.game.navigation.events.on('blocked', () =>
+        {
+            this.game.notifications.show({
+                message: 'Navigation blocked. Unable to reach destination.',
+                type: 'warning'
+            })
+        })
+
+        this.game.navigation.events.on('stuck', () =>
+        {
+            this.game.notifications.show({
+                message: 'Detected stuck, trying to recover...',
+                type: 'warning'
+            })
+        })
+
+        this.game.navigation.events.on('recovered', () =>
+        {
+            this.game.notifications.show({
+                message: 'Successfully recovered!',
+                type: 'success'
+            })
+        })
+    }
+
+    updateLocationHighlight()
+    {
+        for(const item of this.locations.elements)
+        {
+            if(item.respawnName === this.navigationTarget.respawnName)
+            {
+                item.element.classList.add('is-navigation-target')
+            }
+            else
+            {
+                item.element.classList.remove('is-navigation-target')
+            }
+        }
+    }
+
+    updateNavigationUI()
+    {
+        if(!this.navigationTarget.active || !this.navigationTarget.position)
+        {
+            this.navigationTarget.element.style.display = 'none'
+            this.navigationTarget.pathElement.style.display = 'none'
+            return
+        }
+
+        const targetMapPos = this.worldToMap(this.navigationTarget.position)
+        const playerMapPos = this.worldToMap(this.game.player.position)
+
+        this.navigationTarget.element.style.display = 'block'
+        this.navigationTarget.element.style.left = `${targetMapPos.x * 100}%`
+        this.navigationTarget.element.style.top = `${targetMapPos.y * 100}%`
+        this.navigationTarget.element.style.zIndex = Math.round(targetMapPos.y * 1000) + 1
+
+        this.navigationTarget.pathElement.style.display = 'block'
+        this.navigationTarget.pathLine.setAttribute('x1', playerMapPos.x * 100)
+        this.navigationTarget.pathLine.setAttribute('y1', playerMapPos.y * 100)
+        this.navigationTarget.pathLine.setAttribute('x2', targetMapPos.x * 100)
+        this.navigationTarget.pathLine.setAttribute('y2', targetMapPos.y * 100)
+    }
+
     setTrigger()
     {
         const element = this.game.domElement.querySelector('.js-map-trigger')
@@ -135,7 +263,6 @@ export class Map
 
     setInputs()
     {
-        // Inputs keyboard
         this.game.inputs.addActions([
             { name: 'map', categories: [ 'modal', 'menu', 'wandering' ], keys: [ 'Keyboard.m', 'Keyboard.KeyM' ] },
         ])
@@ -188,6 +315,8 @@ export class Map
             this.player.element.style.left = `${x}%`
             this.player.element.style.top = `${y}%`
             this.player.element.style.transform = `rotate(${-this.game.physicalVehicle.yRotation}rad)`
+
+            this.updateNavigationUI()
         }
     }
 }

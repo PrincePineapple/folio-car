@@ -48,6 +48,7 @@ import { PreRenderer } from './PreRenderer.js'
 import { Options } from './Options.js'
 import gsap from 'gsap'
 import { Map } from './Map.js'
+import { Navigation } from './Navigation.js'
 
 export class Game
 {
@@ -194,6 +195,7 @@ export class Game
         this.achievements = new Achievements()
         this.tornado = new Tornado()
         this.map = new Map()
+        this.navigation = new Navigation()
         this.title = new Title()
         // this.monitoring = new Monitoring()
         this.world.step(1)
