@@ -49,6 +49,10 @@ import { Options } from './Options.js'
 import { TrackMode } from './TrackMode.js'
 import gsap from 'gsap'
 import { Map } from './Map.js'
+import { AINavigation } from './AI/AINavigation.js'
+import { PathPlanner } from './AI/PathPlanner.js'
+import { SmoothMover } from './AI/SmoothMover.js'
+import { CameraFollower } from './AI/CameraFollower.js'
 
 export class Game
 {
@@ -190,6 +194,10 @@ export class Game
         this.physicalVehicle = new PhysicsVehicle()
         this.zones = new Zones()
         this.player = new Player()
+        this.aiNavigation = new AINavigation()
+        this.pathPlanner = new PathPlanner()
+        this.smoothMover = new SmoothMover()
+        this.cameraFollower = new CameraFollower()
         this.closingManager = new ClosingManager()
         this.interactivePoints = new InteractivePoints()
         this.konamiCode = new KonamiCode()
