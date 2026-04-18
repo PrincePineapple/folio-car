@@ -20,6 +20,14 @@ export class Player
         this.boosting = 0
         this.braking = 0
         this.suspensions = ['low', 'low', 'low', 'low']
+        
+        this.isAIControlled = false
+        this.aiInput = {
+            accelerating: 0,
+            steering: 0,
+            boosting: 0,
+            braking: 0
+        }
 
         const respawn = this.game.respawns.getDefault()
 
@@ -521,6 +529,15 @@ export class Player
 
     updatePrePhysics()
     {
+        if(this.isAIControlled)
+        {
+            this.accelerating = this.aiInput.accelerating
+            this.steering = this.aiInput.steering
+            this.boosting = this.aiInput.boosting
+            this.braking = this.aiInput.braking
+            return
+        }
+
         this.accelerating = 0
         this.steering = 0
         this.boosting = 0
