@@ -43,6 +43,11 @@ export class AINavigation
         
         this.tickerBinding = null
         
+        this.avoidanceState = 'NORMAL'
+        this.avoidanceTimer = 0
+        this.avoidanceDirection = 1
+        this.lastAvoidanceTime = 0
+        
         this.loadAvailableTours()
     }
 
@@ -80,6 +85,107 @@ export class AINavigation
         this.setupPathFollowerEvents()
         
         this.events.trigger('initialized', [])
+    }
+
+    setupVehicleEvents()
+    {
+        if(!this.game.physicalVehicle) return
+        
+        this.game.physicalVehicle.events.on('stuck', () =>
+        {
+            if(!this.isActive || this.isPaused || this.isTransitioning) return
+            
+            if(this.avoidanceState !== 'NORMAL') return
+            
+            const now = this.game.ticker.elapsed
+            if(now - this.lastAvoidanceTime < 5) return
+            
+            console.log('AINavigation: Vehicle is stuck! Starting obstacle avoidance...')
+            
+            if(this.narrationSystem)
+            {
+                this.narrationSystem.narrate('Hmm, it seems I am stuck. Let me try to get around this obstacle.', {
+                    priority: 'high'
+                })
+            }
+            
+            this.startObstacleAvoidance()
+        })
+        
+        this.game.physicalVehicle.events.on('unstuck', () =>
+        {
+            console.log('AINavigation: Vehicle is unstuck!')
+        })
+    }
+
+    startObstacleAvoidance()
+    {
+        if(this.avoidanceState !== 'NORMAL') return
+        
+        this.lastAvoidanceTime = this.game.ticker.elapsed
+        
+        this.avoidanceDirection = Math.random() > 0.5 ? 1 : -1
+        
+        this.avoidanceState = 'REVERSE'
+        this.avoidanceTimer = 1.5
+        
+        this.events.trigger('obstacleAvoidanceStart', [])
+    }
+
+    updateObstacleAvoidance(deltaTime)
+    {
+        if(this.avoidanceState === 'NORMAL') return null
+        
+        this.avoidanceTimer -= deltaTime
+        
+        console.log('AINavigation: Obstacle avoidance - state:', this.avoidanceState, 'timer:', this.avoidanceTimer)
+        
+        switch(this.avoidanceState)
+        {
+            case 'REVERSE':
+                if(this.avoidanceTimer <= 0)
+                {
+                    this.avoidanceState = 'TURN'
+                    this.avoidanceTimer = 1.0
+                }
+                return {
+                    accelerating: -0.6,
+                    steering: -this.avoidanceDirection * 0.5,
+                    boosting: 0,
+                    braking: 0
+                }
+                
+            case 'TURN':
+                if(this.avoidanceTimer <= 0)
+                {
+                    this.avoidanceState = 'FORWARD'
+                    this.avoidanceTimer = 2.0
+                }
+                return {
+                    accelerating: 0.5,
+                    steering: this.avoidanceDirection * 0.8,
+                    boosting: 0,
+                    braking: 0
+                }
+                
+            case 'FORWARD':
+                if(this.avoidanceTimer <= 0)
+                {
+                    this.avoidanceState = 'NORMAL'
+                    this.drivingController.reset()
+                    this.events.trigger('obstacleAvoidanceComplete', [])
+                    console.log('AINavigation: Obstacle avoidance complete, resuming normal navigation')
+                    return null
+                }
+                return {
+                    accelerating: 0.6,
+                    steering: this.avoidanceDirection * 0.3,
+                    boosting: 0,
+                    braking: 0
+                }
+        }
+        
+        return null
     }
 
     setupPathFollowerEvents()
@@ -143,6 +249,9 @@ export class AINavigation
         
         this.isEnabled = true
         this.init()
+        this.setupVehicleEvents()
+        
+        this.avoidanceState = 'NORMAL'
         
         this.events.trigger('enabled', [])
     }
@@ -453,6 +562,20 @@ export class AINavigation
         )
         const currentYaw = this.game.player.rotationY
         const currentSpeed = this.game.physicalVehicle.xzSpeed
+        
+        const avoidanceOutput = this.updateObstacleAvoidance(this.game.ticker.delta)
+        
+        if(avoidanceOutput)
+        {
+            console.log('AINavigation: Using avoidance output:', JSON.stringify(avoidanceOutput))
+            this.game.player.aiInput = {
+                accelerating: avoidanceOutput.accelerating,
+                steering: avoidanceOutput.steering,
+                boosting: avoidanceOutput.boosting,
+                braking: avoidanceOutput.braking
+            }
+            return
+        }
         
         console.log('AINavigation.update:')
         console.log('  - Position:', currentPosition2.x, currentPosition2.y)
