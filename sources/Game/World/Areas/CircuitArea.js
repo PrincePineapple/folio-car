@@ -9,6 +9,7 @@ import { add, color, float, Fn, max, mix, normalGeometry, objectPosition, PI, po
 import { alea } from 'seedrandom'
 import { InputFlag } from '../../InputFlag.js'
 import { Area } from './Area.js'
+import { Cones } from '../Cones.js'
 import { timeToRaceString, timeToReadableString } from '../../utilities/time.js'
 
 export class CircuitArea extends Area
@@ -40,6 +41,7 @@ export class CircuitArea extends Area
         this.setCheckpoints()
         this.setResetObjects()
         this.setObstacles()
+        this.setCones()
         this.setRoad()
         this.setRails()
         this.setInteractivePoint()
@@ -508,6 +510,74 @@ export class CircuitArea extends Area
         }
     }
 
+    setCones()
+    {
+        this.cones = new Cones()
+        this.cones.createFromCheckpoints(this.checkpoints.items)
+
+        const updateTrackMode = (enabled) =>
+        {
+            if(enabled)
+            {
+                this.cones.show()
+                this.hideLocalObstacles()
+                if(this.rails && this.rails.deactivate)
+                {
+                    this.rails.deactivate()
+                }
+            }
+            else
+            {
+                this.cones.hide()
+                this.showLocalObstacles()
+                if(this.rails && this.rails.activate)
+                {
+                    if(this.state === CircuitArea.STATE_RUNNING || this.state === CircuitArea.STATE_STARTING)
+                    {
+                        this.rails.activate()
+                    }
+                }
+            }
+        }
+
+        this.game.trackMode.events.on('change', updateTrackMode)
+
+        if(this.game.trackMode.enabled)
+        {
+            updateTrackMode(true)
+        }
+    }
+
+    hideLocalObstacles()
+    {
+        for(const obstacle of this.obstacles.items)
+        {
+            if(obstacle.object && obstacle.object.visual)
+            {
+                obstacle.object.visual.object3D.visible = false
+            }
+            if(obstacle.object && obstacle.object.physical)
+            {
+                obstacle.object.physical.body.setEnabled(false)
+            }
+        }
+    }
+
+    showLocalObstacles()
+    {
+        for(const obstacle of this.obstacles.items)
+        {
+            if(obstacle.object && obstacle.object.visual)
+            {
+                obstacle.object.visual.object3D.visible = true
+            }
+            if(obstacle.object && obstacle.object.physical)
+            {
+                obstacle.object.physical.body.setEnabled(true)
+            }
+        }
+    }
+
     setResetObjects()
     {
         this.resetObjects = {}
@@ -559,11 +629,11 @@ export class CircuitArea extends Area
     {
         this.rails = {}
         
-        const railsMesh = this.references.items.get('rails')[0]
-        railsMesh.material = railsMesh.material.clone()
-        railsMesh.material.side = THREE.DoubleSide
+        this.rails.mesh = this.references.items.get('rails')[0]
+        this.rails.mesh.material = this.rails.mesh.material.clone()
+        this.rails.mesh.material.side = THREE.DoubleSide
 
-        this.rails.object = railsMesh.userData.object
+        this.rails.object = this.rails.mesh.userData.object
         
         this.rails.activate = () =>
         {

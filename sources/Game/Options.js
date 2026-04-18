@@ -9,6 +9,8 @@ export class Options
 
         this.setSound()
         this.setQuality()
+        this.setTrackMode()
+        this.setAIGuide()
         this.setRespawn()
         this.setReset()
         this.setRenderer()
@@ -36,6 +38,63 @@ export class Options
         this.game.quality.events.on('change', () =>
         {
             text.textContent = this.game.quality.level === 0 ? 'High' : 'Low'
+        })
+    }
+
+    setTrackMode()
+    {
+        const element = this.element.querySelector('.js-track-mode-toggle')
+        const text = element.querySelector('span')
+        text.textContent = this.game.trackMode.enabled ? 'ON' : 'OFF'
+
+        element.addEventListener('click', () =>
+        {
+            this.game.trackMode.toggle()
+        })
+
+        this.game.trackMode.events.on('change', (enabled) =>
+        {
+            text.textContent = enabled ? 'ON' : 'OFF'
+        })
+    }
+
+    setAIGuide()
+    {
+        const element = this.element.querySelector('.js-ai-guide-toggle')
+        if(!element) return
+        
+        const text = element.querySelector('span')
+        
+        const savedState = localStorage.getItem('aiGuideEnabled')
+        const isEnabled = savedState === '1'
+        text.textContent = isEnabled ? 'ON' : 'OFF'
+        
+        if(isEnabled && this.game.aiNavigation)
+        {
+            this.game.aiNavigation.enable()
+        }
+
+        element.addEventListener('click', () =>
+        {
+            if(!this.game.aiNavigation) return
+            
+            const currentEnabled = localStorage.getItem('aiGuideEnabled') === '1'
+            const newEnabled = !currentEnabled
+            
+            if(newEnabled)
+            {
+                this.game.aiNavigation.enable()
+                this.game.aiNavigation.startTour('defaultTour')
+                localStorage.setItem('aiGuideEnabled', '1')
+            }
+            else
+            {
+                this.game.aiNavigation.stopTour()
+                this.game.aiNavigation.disable()
+                localStorage.setItem('aiGuideEnabled', '0')
+            }
+            
+            text.textContent = newEnabled ? 'ON' : 'OFF'
         })
     }
 
