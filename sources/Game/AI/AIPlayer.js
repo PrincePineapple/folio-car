@@ -1,10 +1,10 @@
-import { Player } from './Player.js'
-import { Game } from './Game.js'
-import { Events } from './Events.js'
+import { Player } from '../Player.js'
+import { Game } from '../Game.js'
+import { Events } from '../Events.js'
 import { DrivingController } from './DrivingController.js'
 import { PathFollower } from './PathFollower.js'
 import { Path } from './Path.js'
-import { clamp } from './utilities/maths.js'
+import { clamp } from '../utilities/maths.js'
 import * as THREE from 'three/webgpu'
 
 export class AIPlayer extends Player
