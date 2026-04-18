@@ -191,13 +191,59 @@ export class AINavigation
             return false
         }
         
+        const currentPosition = this.game.player.position.clone()
+        const currentRotation = this.game.player.rotationY
+        
+        const startPoint = {
+            name: 'start',
+            position: currentPosition.clone(),
+            rotation: currentRotation,
+            stayDuration: 0,
+            speedMultiplier: 1,
+            reachThreshold: 2
+        }
+        
+        console.log('AINavigation: Respawns available:', Array.from(this.game.respawns.items.keys()))
+        
+        const adjustedPoints = tourData.points.map((p, index) => {
+            let position = p.position
+            let rotation = p.rotation
+            
+            const respawnName = p.name.toLowerCase()
+            const respawn = this.game.respawns.getByName(respawnName)
+            
+            if(respawn)
+            {
+                console.log(`AINavigation: Using respawn position for '${p.name}':`, respawn.position.x, respawn.position.z)
+                position = respawn.position.clone()
+                rotation = respawn.rotation
+            }
+            else
+            {
+                console.warn(`AINavigation: Respawn '${respawnName}' not found, using hardcoded position`)
+            }
+            
+            return {
+                ...p,
+                position: position,
+                rotation: rotation,
+                reachThreshold: p.reachThreshold ?? 3
+            }
+        })
+        
+        const finalPoints = [startPoint, ...adjustedPoints]
+        
         this.currentPath = new Path({
             name: tourData.name,
             mode: tourData.mode || Path.MODE_ONCE,
             defaultSpeed: tourData.defaultSpeed || 0.7,
             loopDelay: tourData.loopDelay || 0,
-            points: tourData.points
+            points: finalPoints
         })
+        
+        console.log('AINavigation: Starting tour with', finalPoints.length, 'points')
+        console.log('AINavigation: Current position:', currentPosition.x, currentPosition.y, currentPosition.z)
+        console.log('AINavigation: First target (after start):', finalPoints[1]?.name, finalPoints[1]?.position?.x, finalPoints[1]?.position?.z)
         
         this.pathFollower.setPath(this.currentPath, 0)
         this.pathFollower.start(0)
@@ -235,7 +281,7 @@ export class AINavigation
             if(!this.tickerBinding)
             {
                 this.tickerBinding = () => this.update()
-                this.game.ticker.events.on('tick', this.tickerBinding, 2)
+                this.game.ticker.events.on('tick', this.tickerBinding, 0)
             }
             
             gsap.delayedCall(0.3, () =>
@@ -408,6 +454,11 @@ export class AINavigation
         const currentYaw = this.game.player.rotationY
         const currentSpeed = this.game.physicalVehicle.xzSpeed
         
+        console.log('AINavigation.update:')
+        console.log('  - Position:', currentPosition2.x, currentPosition2.y)
+        console.log('  - Speed:', currentSpeed)
+        console.log('  - isAIControlled:', this.game.player.isAIControlled)
+        
         const pathStatus = this.pathFollower.update(
             currentPosition2,
             currentYaw,
@@ -415,8 +466,15 @@ export class AINavigation
             this.game.ticker.delta
         )
         
+        console.log('  - isFollowing:', pathStatus.isFollowing)
+        console.log('  - targetYaw:', pathStatus.targetYaw)
+        console.log('  - targetSpeed:', pathStatus.targetSpeed)
+        console.log('  - currentPointIndex:', this.pathFollower.currentPointIndex)
+        console.log('  - nextPointIndex:', this.pathFollower.nextPointIndex)
+        
         if(!pathStatus.isFollowing)
         {
+            console.log('  - Not following, braking')
             this.game.player.aiInput = {
                 accelerating: 0,
                 steering: 0,
@@ -428,6 +486,7 @@ export class AINavigation
         
         if(pathStatus.isWaiting)
         {
+            console.log('  - Waiting, braking')
             this.game.player.aiInput = {
                 accelerating: 0,
                 steering: 0,
@@ -445,6 +504,8 @@ export class AINavigation
             pathStatus.targetSpeed,
             this.game.ticker.delta
         )
+        
+        console.log('  - controllerOutput:', JSON.stringify(controllerOutput))
         
         this.game.player.aiInput = {
             accelerating: controllerOutput.accelerating,
