@@ -481,12 +481,33 @@ export class Navigation
 
     raycast(origin, direction, maxDistance)
     {
+        if(!this.game.physics || !this.game.physics.world)
+        {
+            console.warn('[Navigation] Physics world not available')
+            return null
+        }
+
+        if(!origin || typeof origin.x === 'undefined' || typeof origin.y === 'undefined' || typeof origin.z === 'undefined')
+        {
+            console.warn('[Navigation] Invalid origin for raycast', origin)
+            return null
+        }
+
+        if(!direction || typeof direction.x === 'undefined' || typeof direction.y === 'undefined' || typeof direction.z === 'undefined')
+        {
+            console.warn('[Navigation] Invalid direction for raycast', direction)
+            return null
+        }
+
+        const originRaw = { x: origin.x, y: origin.y, z: origin.z }
+        const directionRaw = { x: direction.x, y: direction.y, z: direction.z }
+
         const hit = {}
         let hasHit = false
 
         const toi = this.game.physics.world.castRay(
-            origin,
-            direction,
+            originRaw,
+            directionRaw,
             maxDistance,
             true,
             undefined,
