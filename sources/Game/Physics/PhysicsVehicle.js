@@ -353,7 +353,7 @@ export class PhysicsVehicle
         let previousZAngle = 0
         let accumulatedZAngle = 0
 
-        const FULL_ROTATION = Math.PI * 1.8
+        const FLIP_THRESHOLD = 5
 
         this.flip.test = () =>
         {
@@ -381,14 +381,12 @@ export class PhysicsVehicle
                 {
                     inAir = false
 
-                    if(Math.abs(accumulatedXAngle) > FULL_ROTATION)
+                    if(
+                        Math.abs(accumulatedXAngle) < 1 &&
+                        Math.abs(accumulatedZAngle) > FLIP_THRESHOLD
+                    )
                     {
-                        const flipType = Math.sign(accumulatedXAngle) > 0 ? 'backFlip' : 'frontFlip'
-                        this.events.trigger('flip', [ flipType, Math.abs(accumulatedXAngle) ])
-                    }
-                    else if(Math.abs(accumulatedZAngle) > FULL_ROTATION)
-                    {
-                        const flipType = Math.sign(accumulatedZAngle) > 0 ? 'barrelRollRight' : 'barrelRollLeft'
+                        const flipType = Math.sign(accumulatedZAngle) > 0 ? 'frontFlip' : 'backFlip'
                         this.events.trigger('flip', [ flipType, Math.abs(accumulatedZAngle) ])
                     }
                 }
