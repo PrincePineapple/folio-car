@@ -443,11 +443,11 @@ export class Player
 
     setFlip()
     {
-        this.game.physicalVehicle.events.on('flip', (direction) =>
+        this.game.physicalVehicle.events.on('flip', (type, angle) =>
         {
-            if(direction > 0)
+            if(type === 'frontFlip')
                 this.game.achievements.setProgress('frontFlip', 1)
-            else
+            else if(type === 'backFlip')
                 this.game.achievements.setProgress('backFlip', 1)
         })
     }

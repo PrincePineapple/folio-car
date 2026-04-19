@@ -110,7 +110,8 @@ export class Pointer
 
         this.element.addEventListener('touchend', (_event) =>
         {
-            _event.preventDefault()
+            if(_event.cancelable)
+                _event.preventDefault()
 
             this.upcomingTouches = [ ..._event.touches ]
 
