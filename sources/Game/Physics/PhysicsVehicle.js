@@ -353,17 +353,16 @@ export class PhysicsVehicle
         let previousZAngle = 0
         let accumulatedZAngle = 0
 
-        const FLIP_THRESHOLD = 5
+        const FLIP_THRESHOLD = 3
 
         this.flip.test = () =>
         {
-            // Every wheel stop touching
-            if(this.wheels.inContactCount === 0)
+            if(this.wheels.inContactCount <= 1)
             {
-                // Wasn't in the air => Start
                 if(!inAir)
                 {
                     inAir = true
+                    console.log('[Flip] Started! inContactCount:', this.wheels.inContactCount)
                     
                     previousXAngle = this.xRotation
                     accumulatedXAngle = 0
@@ -373,20 +372,18 @@ export class PhysicsVehicle
                 }
             }
 
-            // 4 wheels are touching
-            if(this.wheels.inContactCount >= 4)
+            if(this.wheels.inContactCount >= 3)
             {
-                // Was in the air => stop
                 if(inAir)
                 {
                     inAir = false
 
-                    if(
-                        Math.abs(accumulatedXAngle) < 1 &&
-                        Math.abs(accumulatedZAngle) > FLIP_THRESHOLD
-                    )
+                    console.log('[Flip] Landed! inContactCount:', this.wheels.inContactCount, 'accumulatedX:', accumulatedXAngle.toFixed(2), 'accumulatedZ:', accumulatedZAngle.toFixed(2))
+
+                    if(Math.abs(accumulatedZAngle) > FLIP_THRESHOLD)
                     {
                         const flipType = Math.sign(accumulatedZAngle) > 0 ? 'frontFlip' : 'backFlip'
+                        console.log('[Flip] Triggering:', flipType)
                         this.events.trigger('flip', [ flipType, Math.abs(accumulatedZAngle) ])
                     }
                 }
