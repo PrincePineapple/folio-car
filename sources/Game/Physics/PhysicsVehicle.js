@@ -353,15 +353,16 @@ export class PhysicsVehicle
         let previousZAngle = 0
         let accumulatedZAngle = 0
 
+        const FLIP_THRESHOLD = 3
+
         this.flip.test = () =>
         {
-            // Every wheel stop touching
-            if(this.wheels.inContactCount === 0)
+            if(this.wheels.inContactCount <= 1)
             {
-                // Wasn't in the air => Start
                 if(!inAir)
                 {
                     inAir = true
+                    console.log('[Flip] Started! inContactCount:', this.wheels.inContactCount)
                     
                     previousXAngle = this.xRotation
                     accumulatedXAngle = 0
@@ -371,20 +372,19 @@ export class PhysicsVehicle
                 }
             }
 
-            // 4 wheels are touching
-            if(this.wheels.inContactCount >= 4)
+            if(this.wheels.inContactCount >= 3)
             {
-                // Was in the air => stop
                 if(inAir)
                 {
                     inAir = false
 
-                    if(
-                        Math.abs(accumulatedXAngle) < 1 &&
-                        Math.abs(accumulatedZAngle) > 5
-                    )
+                    console.log('[Flip] Landed! inContactCount:', this.wheels.inContactCount, 'accumulatedX:', accumulatedXAngle.toFixed(2), 'accumulatedZ:', accumulatedZAngle.toFixed(2))
+
+                    if(Math.abs(accumulatedZAngle) > FLIP_THRESHOLD)
                     {
-                        this.events.trigger('flip', [ Math.sign(accumulatedZAngle) ])
+                        const flipType = Math.sign(accumulatedZAngle) > 0 ? 'frontFlip' : 'backFlip'
+                        console.log('[Flip] Triggering:', flipType)
+                        this.events.trigger('flip', [ flipType, Math.abs(accumulatedZAngle) ])
                     }
                 }
             }
@@ -440,6 +440,27 @@ export class PhysicsVehicle
         if(this.game.debug.active)
         {
             this.debugPanel.addBinding(this.flip, 'force', { label: 'flipForce', min: 0, max: 10, step: 0.01 })
+
+            this.debugPanel.addBlade({ view: 'separator' })
+
+            this.game.debug.addButtons(
+                this.debugPanel,
+                {
+                    'Front Flip': () =>
+                    {
+                        this.game.achievements.setProgress('frontFlip', 1)
+                    },
+                    'Back Flip': () =>
+                    {
+                        this.game.achievements.setProgress('backFlip', 1)
+                    },
+                    'Upside Down': () =>
+                    {
+                        this.game.achievements.setProgress('upsideDown', 1)
+                    },
+                },
+                'Stunt Test'
+            )
         }
     }
 

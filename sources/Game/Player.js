@@ -443,12 +443,20 @@ export class Player
 
     setFlip()
     {
-        this.game.physicalVehicle.events.on('flip', (direction) =>
+        this.game.physicalVehicle.events.on('flip', (type, angle) =>
         {
-            if(direction > 0)
+            console.log('[Flip Event] Received:', type, 'angle:', angle)
+            
+            if(type === 'frontFlip')
+            {
+                console.log('[Flip Event] Unlocking frontFlip achievement')
                 this.game.achievements.setProgress('frontFlip', 1)
-            else
+            }
+            else if(type === 'backFlip')
+            {
+                console.log('[Flip Event] Unlocking backFlip achievement')
                 this.game.achievements.setProgress('backFlip', 1)
+            }
         })
     }
 
