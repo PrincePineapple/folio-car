@@ -434,6 +434,18 @@ export class Navigation
     {
         const vehicle = this.game.physicalVehicle
 
+        if(!vehicle || !vehicle.position)
+        {
+            console.warn('[Navigation] Vehicle or vehicle.position not available')
+            return
+        }
+
+        if(typeof vehicle.yRotation === 'undefined')
+        {
+            console.warn('[Navigation] vehicle.yRotation not available')
+            return
+        }
+
         const origin = vehicle.position.clone()
         origin.y = 1
 
@@ -499,35 +511,46 @@ export class Navigation
             return null
         }
 
+        const chassisBody = this.game.physicalVehicle?.chassis?.physical?.body
+
         const originRaw = { x: origin.x, y: origin.y, z: origin.z }
         const directionRaw = { x: direction.x, y: direction.y, z: direction.z }
 
         const hit = {}
         let hasHit = false
 
-        const toi = this.game.physics.world.castRay(
-            originRaw,
-            directionRaw,
-            maxDistance,
-            true,
-            undefined,
-            undefined,
-            undefined,
-            (collider, _toi) =>
+        try
+        {
+            const filter = (collider) =>
             {
-                if(collider.parent() === this.game.physicalVehicle.chassis.physical.body)
-                    return
+                if(chassisBody && collider.parent() === chassisBody)
+                    return false
 
-                const toi = _toi
-                if(toi > 0.1 && toi < (hit.toi || maxDistance))
-                {
-                    hit.toi = toi
-                    hit.collider = collider
-                    hit.distance = toi
-                    hasHit = true
-                }
+                return true
             }
-        )
+
+            const toi = this.game.physics.world.castRay(
+                originRaw,
+                directionRaw,
+                maxDistance,
+                true,
+                undefined,
+                undefined,
+                filter
+            )
+
+            if(toi !== null && toi > 0.1 && toi < maxDistance)
+            {
+                hit.toi = toi
+                hit.distance = toi
+                hasHit = true
+            }
+        }
+        catch(error)
+        {
+            console.warn('[Navigation] Raycast error:', error)
+            return null
+        }
 
         return hasHit ? hit : null
     }
