@@ -353,6 +353,8 @@ export class PhysicsVehicle
         let previousZAngle = 0
         let accumulatedZAngle = 0
 
+        const FULL_ROTATION = Math.PI * 1.8
+
         this.flip.test = () =>
         {
             // Every wheel stop touching
@@ -379,12 +381,15 @@ export class PhysicsVehicle
                 {
                     inAir = false
 
-                    if(
-                        Math.abs(accumulatedXAngle) < 1 &&
-                        Math.abs(accumulatedZAngle) > 5
-                    )
+                    if(Math.abs(accumulatedXAngle) > FULL_ROTATION)
                     {
-                        this.events.trigger('flip', [ Math.sign(accumulatedZAngle) ])
+                        const flipType = Math.sign(accumulatedXAngle) > 0 ? 'backFlip' : 'frontFlip'
+                        this.events.trigger('flip', [ flipType, Math.abs(accumulatedXAngle) ])
+                    }
+                    else if(Math.abs(accumulatedZAngle) > FULL_ROTATION)
+                    {
+                        const flipType = Math.sign(accumulatedZAngle) > 0 ? 'barrelRollRight' : 'barrelRollLeft'
+                        this.events.trigger('flip', [ flipType, Math.abs(accumulatedZAngle) ])
                     }
                 }
             }
@@ -440,6 +445,27 @@ export class PhysicsVehicle
         if(this.game.debug.active)
         {
             this.debugPanel.addBinding(this.flip, 'force', { label: 'flipForce', min: 0, max: 10, step: 0.01 })
+
+            this.debugPanel.addBlade({ view: 'separator' })
+
+            this.game.debug.addButtons(
+                this.debugPanel,
+                {
+                    'Front Flip': () =>
+                    {
+                        this.game.achievements.setProgress('frontFlip', 1)
+                    },
+                    'Back Flip': () =>
+                    {
+                        this.game.achievements.setProgress('backFlip', 1)
+                    },
+                    'Upside Down': () =>
+                    {
+                        this.game.achievements.setProgress('upsideDown', 1)
+                    },
+                },
+                'Stunt Test'
+            )
         }
     }
 
